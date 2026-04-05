@@ -15,6 +15,16 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
+import requests
+from PIL import Image
+
+try:
+    from google import genai
+    from google.genai import types
+except Exception:
+    genai = None
+    types = None
+
 
 FRONTEND_DIR = Path(__file__).resolve().parent
 REPO_ROOT = FRONTEND_DIR.parent
@@ -25,6 +35,8 @@ EXPORTS_DIR = FRONTEND_DIR / "exports"
 
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+_GENAI_CLIENT = None
 
 
 @dataclass
@@ -157,6 +169,79 @@ def _normalize_text(text: str) -> str:
     return " ".join(_tokenize(text))
 
 
+def _get_genai_client():
+    global _GENAI_CLIENT
+    if _GENAI_CLIENT is not None:
+        return _GENAI_CLIENT
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or genai is None:
+        return None
+
+    try:
+        _GENAI_CLIENT = genai.Client(api_key=api_key)
+        return _GENAI_CLIENT
+    except Exception:
+        return None
+
+
+def _fetch_image_bytes(image_url: str) -> Optional[bytes]:
+    if not image_url:
+        return None
+
+    parsed = urlparse(image_url)
+    if parsed.path.startswith("/uploads/"):
+        local_path = UPLOADS_DIR / Path(parsed.path).name
+        if local_path.exists():
+            with open(local_path, "rb") as handle:
+                return handle.read()
+
+    try:
+        response = requests.get(image_url, timeout=10)
+        response.raise_for_status()
+        return response.content
+    except Exception:
+        return None
+
+
+def _infer_image_query(image_url: str) -> str:
+    image_bytes = _fetch_image_bytes(image_url)
+    if not image_bytes:
+        return ""
+
+    client = _get_genai_client()
+    if client is None or types is None:
+        return ""
+
+    try:
+        image = Image.open(io.BytesIO(image_bytes))
+        mime_type = {
+            "PNG": "image/png",
+            "JPEG": "image/jpeg",
+            "JPG": "image/jpeg",
+            "WEBP": "image/webp",
+        }.get((image.format or "").upper(), "image/jpeg")
+
+        result = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[
+                types.Part(text=(
+                    "Identify the main product in this e-commerce image. "
+                    "Return only a short lowercase query phrase of 2-5 words. "
+                    "Examples: mechanical keyboard, wireless headphones, yoga mat."
+                )),
+                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+            ],
+            config=types.GenerateContentConfig(temperature=0.0),
+        )
+
+        inferred = (result.text or "").strip().lower().replace("\n", " ")
+        inferred = inferred.replace('"', "").replace("'", "")
+        return inferred[:80]
+    except Exception:
+        return ""
+
+
 def _score_product(query: str, product: Dict[str, Any]) -> float:
     query_tokens = _tokenize(query)
     if not query_tokens:
@@ -189,10 +274,17 @@ def _score_product(query: str, product: Dict[str, Any]) -> float:
 
 def _search_products(payload: Dict[str, Any]) -> Dict[str, Any]:
     query = str(payload.get("query", "")).strip()
+    image_url = str(payload.get("image_url", "")).strip()
     category = payload.get("category")
     price_min = payload.get("price_min")
     price_max = payload.get("price_max")
     top_k = int(payload.get("top_k", 5))
+
+    effective_query = query
+    if image_url:
+        inferred_query = _infer_image_query(image_url)
+        if inferred_query:
+            effective_query = inferred_query
 
     candidates = [_serialize_product(product) for product in PRODUCTS]
     if category:
@@ -203,7 +295,7 @@ def _search_products(payload: Dict[str, Any]) -> Dict[str, Any]:
         candidates = [product for product in candidates if float(product.get("price", 0.0)) <= float(price_max)]
 
     for product in candidates:
-        product["similarity_score"] = _score_product(query, product)
+        product["similarity_score"] = _score_product(effective_query, product)
 
     candidates.sort(key=lambda item: item["similarity_score"], reverse=True)
     candidates = candidates[:top_k]

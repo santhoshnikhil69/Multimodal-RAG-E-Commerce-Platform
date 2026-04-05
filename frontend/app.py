@@ -21,6 +21,14 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+try:
+    gemini_key = st.secrets.get("GEMINI_API_KEY", "").strip()
+except Exception:
+    gemini_key = ""
+
+if gemini_key:
+    os.environ.setdefault("GEMINI_API_KEY", gemini_key)
+
 # ============================================================================
 # CONFIGURATION
 # ============================================================================
