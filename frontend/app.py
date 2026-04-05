@@ -89,6 +89,7 @@ def _resolve_api_base_url() -> str:
 
 
 API_BASE_URL = _resolve_api_base_url()
+_LOCAL_REQUEST = None
 
 
 # ============================================================================
@@ -98,11 +99,19 @@ API_BASE_URL = _resolve_api_base_url()
 def make_request(method: str, endpoint: str, **kwargs):
     """Make HTTP request to backend API."""
     if not API_BASE_URL:
-        st.error(
-            "Backend API is not configured. Set STREAMLIT_API_URL to your deployed backend URL "
-            "(for example: https://your-backend.onrender.com/api). Do not use placeholder text like YOUR-BACKEND-URL."
-        )
-        return None
+        global _LOCAL_REQUEST
+        try:
+            if _LOCAL_REQUEST is None:
+                from local_backend import local_request
+
+                _LOCAL_REQUEST = local_request
+            return _LOCAL_REQUEST(method, endpoint, **kwargs)
+        except Exception as e:
+            st.error(
+                "Local backend mode failed to initialize. "
+                f"Details: {e}"
+            )
+            return None
 
     try:
         url = f"{API_BASE_URL}{endpoint}"
@@ -747,9 +756,16 @@ elif page == "⚙️ Settings":
     with col1:
         st.subheader("API Configuration")
         api_url = st.text_input("API Base URL", value=API_BASE_URL)
+        if not API_BASE_URL:
+            st.info("Running in Streamlit-only local backend mode.")
         
         if st.button("Test Connection"):
             try:
+                if not API_BASE_URL:
+                    st.success("✅ Local backend mode is active")
+                    st.json({"status": "operational", "mode": "streamlit-only"})
+                    st.stop()
+
                 health_base = api_url.rstrip("/")
                 if health_base.endswith("/api"):
                     health_base = health_base[:-4]

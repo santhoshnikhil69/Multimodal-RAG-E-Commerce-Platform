@@ -1,3 +1,11 @@
 streamlit>=1.44.0
 requests>=2.32.0
 pandas>=2.2.0
+fastapi==0.104.1
+uvicorn==0.24.0
+sqlalchemy==2.0.23
+chromadb==0.4.17
+google-genai==1.51.0
+python-multipart==0.0.6
+pydantic==2.5.0
+pillow==10.1.0

@@ -60,7 +60,7 @@ class Settings:
     def validate(cls) -> bool:
         """Validate configuration."""
         if not cls.GEMINI_API_KEY:
-            print("⚠️  WARNING: GEMINI_API_KEY not set. Set it via environment variable or .env file")
+            print("WARNING: GEMINI_API_KEY not set. Set it via environment variable or .env file")
             return False
         return True
 
@@ -70,4 +70,4 @@ settings = Settings()
 
 # Validate on import
 if not settings.validate():
-    print("⚠️  Using demo mode without Gemini API. Embeddings will be placeholder.")
+    print("WARNING: Using demo mode without Gemini API. Embeddings will be placeholder.")
