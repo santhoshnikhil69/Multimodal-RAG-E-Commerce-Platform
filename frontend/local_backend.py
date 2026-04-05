@@ -20,6 +20,7 @@ BACKEND_DIR = REPO_ROOT / "backend"
 UPLOADS_DIR = BACKEND_DIR / "uploads"
 EXPORTS_DIR = BACKEND_DIR / "exports"
 CHROMA_DIR = BACKEND_DIR / "chroma_data"
+DATASET_FILE = REPO_ROOT / "dataset" / "products.json"
 
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -49,6 +50,67 @@ VectorStore = vector_store_mod.VectorStore
 init_db()
 VECTOR_STORE = VectorStore(persist_dir=str(CHROMA_DIR))
 GENERATOR = RAGGenerator()
+
+
+def _bootstrap_products_if_empty() -> None:
+    """Load seed products into local DB on first run in Streamlit Cloud."""
+    db = get_session()
+    try:
+        if db.query(Product).count() > 0:
+            return
+
+        if not DATASET_FILE.exists():
+            return
+
+        with open(DATASET_FILE, "r", encoding="utf-8") as handle:
+            rows = json.load(handle)
+
+        if not isinstance(rows, list):
+            return
+
+        zero_embedding = [0.0] * 768
+        inserted = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+
+            product_id = str(row.get("product_id", "")).strip()
+            if not product_id:
+                continue
+
+            product = Product(
+                product_id=product_id,
+                title=str(row.get("title", "")),
+                category=str(row.get("category", "")),
+                brand=str(row.get("brand", "")),
+                price=float(row.get("price", 0.0)),
+                rating=float(row.get("rating", 0.0)),
+                review_count=int(row.get("review_count", 0)),
+                description=str(row.get("description", "")),
+                features=json.dumps(row.get("features", [])),
+                image_url=str(row.get("image_url", "")),
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow(),
+            )
+            db.add(product)
+            inserted += 1
+
+        db.commit()
+
+        # Seed vector store with placeholders; text retrieval still works via lexical scoring.
+        all_products = db.query(Product).all()
+        for product in all_products:
+            VECTOR_STORE.add_or_update_embedding(product.product_id, zero_embedding, _vector_metadata(product))
+
+        print(f"Bootstrapped {inserted} products into local Streamlit DB")
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+_bootstrap_products_if_empty()
 
 
 @dataclass
