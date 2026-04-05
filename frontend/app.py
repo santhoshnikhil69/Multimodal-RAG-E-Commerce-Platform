@@ -41,8 +41,28 @@ def _is_backend_healthy(api_base_url: str) -> bool:
         return False
 
 
+def _is_placeholder_url(url: str) -> bool:
+    lowered = (url or "").strip().lower()
+    return (
+        "your-backend-url" in lowered
+        or "example.com" in lowered
+        or lowered.endswith("/api") and "https://" in lowered and lowered.count("/") <= 3
+    )
+
+
 def _resolve_api_base_url() -> str:
-    configured = os.getenv("STREAMLIT_API_URL", "").strip()
+    configured = ""
+    try:
+        configured = st.secrets.get("STREAMLIT_API_URL", "").strip()
+    except Exception:
+        configured = ""
+
+    if not configured:
+        configured = os.getenv("STREAMLIT_API_URL", "").strip()
+
+    if _is_placeholder_url(configured):
+        return ""
+
     candidates = [
         configured,
         "http://localhost:8000/api",
@@ -80,7 +100,7 @@ def make_request(method: str, endpoint: str, **kwargs):
     if not API_BASE_URL:
         st.error(
             "Backend API is not configured. Set STREAMLIT_API_URL to your deployed backend URL "
-            "(for example: https://your-backend.onrender.com/api)."
+            "(for example: https://your-backend.onrender.com/api). Do not use placeholder text like YOUR-BACKEND-URL."
         )
         return None
 
