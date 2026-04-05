@@ -64,8 +64,8 @@ def _resolve_api_base_url() -> str:
         if _is_backend_healthy(url):
             return url
 
-    # Fallback to configured URL if provided, otherwise default local endpoint.
-    return configured or "http://localhost:8000/api"
+    # Do not force localhost if no backend is reachable (common in Streamlit Cloud).
+    return configured
 
 
 API_BASE_URL = _resolve_api_base_url()
@@ -77,6 +77,13 @@ API_BASE_URL = _resolve_api_base_url()
 
 def make_request(method: str, endpoint: str, **kwargs):
     """Make HTTP request to backend API."""
+    if not API_BASE_URL:
+        st.error(
+            "Backend API is not configured. Set STREAMLIT_API_URL to your deployed backend URL "
+            "(for example: https://your-backend.onrender.com/api)."
+        )
+        return None
+
     try:
         url = f"{API_BASE_URL}{endpoint}"
         response = requests.request(method, url, timeout=30, **kwargs)
