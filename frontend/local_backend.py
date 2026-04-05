@@ -153,6 +153,10 @@ def _product_text(product: Dict[str, Any]) -> str:
     ]).lower()
 
 
+def _normalize_text(text: str) -> str:
+    return " ".join(_tokenize(text))
+
+
 def _score_product(query: str, product: Dict[str, Any]) -> float:
     query_tokens = _tokenize(query)
     if not query_tokens:
@@ -162,6 +166,12 @@ def _score_product(query: str, product: Dict[str, Any]) -> float:
     title = str(product.get("title", "")).lower()
     category = str(product.get("category", "")).lower()
     brand = str(product.get("brand", "")).lower()
+    product_id = str(product.get("product_id", "")).lower()
+    normalized_query = _normalize_text(query)
+    normalized_title = _normalize_text(title)
+
+    if normalized_query and (normalized_query == normalized_title or normalized_query == _normalize_text(product_id)):
+        return 1.0
 
     hits = 0.0
     for token in query_tokens:
@@ -172,8 +182,9 @@ def _score_product(query: str, product: Dict[str, Any]) -> float:
         elif token in text:
             hits += 0.5
 
-    phrase = 1.0 if query.lower() in text else 0.0
-    return min(1.0, (hits / len(query_tokens)) * 0.7 + phrase * 0.3)
+    phrase = 1.0 if normalized_query and normalized_query in text else 0.0
+    score = (hits / len(query_tokens)) * 0.7 + phrase * 0.25
+    return min(0.99, score)
 
 
 def _search_products(payload: Dict[str, Any]) -> Dict[str, Any]:
